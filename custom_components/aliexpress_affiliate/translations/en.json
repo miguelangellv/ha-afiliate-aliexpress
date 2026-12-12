@@ -1,0 +1,57 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect AliExpress Affiliate",
+        "description": "Sign in at portals.aliexpress.com, open Live Order Tracking, press F12, go to Network, reload the page and copy the Cookie request header (it contains x_alimid, lzd_uid, JSESSIONID...). The cookie grants access to your account: store it only in Home Assistant. It expires periodically; Home Assistant will ask for a new one.",
+        "data": {
+          "cookie": "Session cookie"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Renew the AliExpress session",
+        "description": "The AliExpress session cookie has expired. Sign in again at portals.aliexpress.com, copy the Cookie request header from the order tracking page and paste it here.",
+        "data": {
+          "cookie": "Session cookie"
+        }
+      }
+    },
+    "error": {
+      "invalid_cookie": "AliExpress rejected the cookie. Sign in again at portals.aliexpress.com and copy a fresh one.",
+      "cannot_connect": "Could not connect to AliExpress.",
+      "unknown": "Unexpected error while contacting AliExpress."
+    },
+    "abort": {
+      "already_configured": "This AliExpress account is already configured.",
+      "reauth_failed": "Could not update the stored session cookie."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "AliExpress Affiliate options",
+        "description": "Polling interval and how many days of orders are requested.",
+        "data": {
+          "update_interval": "Update interval (minutes)",
+          "lookback_days": "Lookback window (days, max. 180)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "final_sales": {
+        "name": "Final sales"
+      },
+      "final_commissions": {
+        "name": "Final commissions"
+      },
+      "pending_sales": {
+        "name": "Completed or paid sales"
+      },
+      "pending_commissions": {
+        "name": "Completed or paid commissions"
+      }
+    }
+  }
+}

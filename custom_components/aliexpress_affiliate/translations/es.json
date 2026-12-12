@@ -1,0 +1,57 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Conectar AliExpress Affiliate",
+        "description": "Inicia sesión en portals.aliexpress.com, abre Live Order Tracking, pulsa F12, ve a Red/Network, recarga la página y copia la cabecera Cookie de la petición (contiene x_alimid, lzd_uid, JSESSIONID...). Esa cookie da acceso a tu cuenta: guárdala solo en Home Assistant. Caduca cada cierto tiempo y Home Assistant te pedirá una nueva.",
+        "data": {
+          "cookie": "Cookie de sesión"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Renovar la sesión de AliExpress",
+        "description": "La cookie de sesión de AliExpress ha caducado. Vuelve a iniciar sesión en portals.aliexpress.com, copia la cabecera Cookie de la página de seguimiento de pedidos y pégala aquí.",
+        "data": {
+          "cookie": "Cookie de sesión"
+        }
+      }
+    },
+    "error": {
+      "invalid_cookie": "AliExpress ha rechazado la cookie. Vuelve a iniciar sesión en portals.aliexpress.com y copia una nueva.",
+      "cannot_connect": "No se ha podido conectar con AliExpress.",
+      "unknown": "Error inesperado al contactar con AliExpress."
+    },
+    "abort": {
+      "already_configured": "Esta cuenta de AliExpress ya está configurada.",
+      "reauth_failed": "No se ha podido actualizar la cookie de sesión guardada."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opciones de AliExpress Affiliate",
+        "description": "Intervalo de actualización y días de pedidos que se consultan.",
+        "data": {
+          "update_interval": "Intervalo de actualización (minutos)",
+          "lookback_days": "Ventana de consulta (días, máx. 180)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "final_sales": {
+        "name": "Ventas finales"
+      },
+      "final_commissions": {
+        "name": "Comisiones finales"
+      },
+      "pending_sales": {
+        "name": "Ventas completadas o pagadas"
+      },
+      "pending_commissions": {
+        "name": "Comisiones completadas o pagadas"
+      }
+    }
+  }
+}

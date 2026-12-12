@@ -1,0 +1,23 @@
+---
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: Ruff check
+        language: system
+        types: [python]
+        entry: uv run ruff check --fix
+        require_serial: true
+      - id: ruff-format
+        name: Ruff format
+        language: system
+        types: [python]
+        entry: uv run ruff format
+        require_serial: true
+      - id: pylint
+        name: Pylint
+        language: system
+        types: [python]
+        entry: uv run pylint
+        exclude: ^tests/
+        require_serial: true

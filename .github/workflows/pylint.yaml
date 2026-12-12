@@ -1,0 +1,34 @@
+---
+name: Pylint
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pylint:
+    name: Pylint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code from GitHub
+        uses: actions/checkout@v7
+
+      - name: Load project variables
+        uses: cardinalby/export-env-action@v2
+        with:
+          envFile: .github/project.env
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          python-version: ${{ env.DEFAULT_PYTHON }}
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run pylint
+        run: uv run pylint custom_components/aliexpress_affiliate

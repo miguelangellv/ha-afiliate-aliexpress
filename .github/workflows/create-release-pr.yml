@@ -1,0 +1,183 @@
+name: Create Release PR
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  create-release-pr:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Load project variables
+        uses: cardinalby/export-env-action@v2
+        with:
+          envFile: .github/project.env
+
+      - name: Get last published version
+        id: last_version
+        run: |
+          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          echo "tag=$LAST_TAG" >> "$GITHUB_OUTPUT"
+          echo "Last published version: ${LAST_TAG:-none}"
+
+      - name: Calculate new version
+        id: new_version
+        run: |
+          # YY.MM.PATCH scheme: current year and month in UTC. If a version
+          # (tag or release branch) for this same month already exists, the
+          # patch is incremented. The first version of a month is YY.MM.0.
+          YEAR_MONTH=$(date -u +%y.%m)
+          echo "Base year/month: $YEAR_MONTH"
+
+          # Both v and V prefixes are accepted to stay compatible with old versions.
+          EXISTING_REFS=$(
+            git tag --list "[vV]${YEAR_MONTH}" "[vV]${YEAR_MONTH}.*"
+            git ls-remote --heads origin \
+              "refs/heads/${RELEASE_BRANCH_PREFIX}${YEAR_MONTH}.*" \
+              | sed 's#.*refs/heads/##'
+          )
+          echo "Existing refs for ${YEAR_MONTH}:"
+          echo "${EXISTING_REFS:-  (none)}"
+
+          PATCH=0
+          while IFS= read -r REF; do
+            [ -z "$REF" ] && continue
+
+            VERSION="${REF#"$RELEASE_BRANCH_PREFIX"}"
+            VERSION="${VERSION#[vV]}"
+            VERSION_PATCH="${VERSION#"$YEAR_MONTH"}"
+            VERSION_PATCH="${VERSION_PATCH#.}"
+
+            # A two-component version (YY.MM) counts as -1 so the first
+            # full version of the month is YY.MM.0.
+            if ! [[ "$VERSION_PATCH" =~ ^[0-9]+$ ]]; then
+              VERSION_PATCH=-1
+            fi
+
+            if [ "$VERSION_PATCH" -ge "$PATCH" ]; then
+              PATCH=$((VERSION_PATCH + 1))
+            fi
+          done <<< "$EXISTING_REFS"
+
+          NEW_VERSION="${YEAR_MONTH}.${PATCH}"
+          echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
+          echo "New version: $NEW_VERSION"
+
+      - name: Generate changelog
+        run: |
+          LAST_TAG="${{ steps.last_version.outputs.tag }}"
+
+          if [ -z "$LAST_TAG" ]; then
+            # First release: summarize the latest commits. The full log is
+            # written before trimming it to avoid SIGPIPE (pipefail).
+            git log --pretty=format:"- %s (%h)" --no-merges \
+              > /tmp/changelog_full.txt
+            head -20 /tmp/changelog_full.txt > /tmp/changelog.txt
+          else
+            git log "${LAST_TAG}..HEAD" \
+              --pretty=format:"- %s (%h)" --no-merges > /tmp/changelog.txt
+          fi
+
+          echo "Changelog generated successfully"
+
+      - name: Create release branch
+        run: |
+          NEW_VERSION="${{ steps.new_version.outputs.version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -b "${RELEASE_BRANCH_PREFIX}${NEW_VERSION}"
+
+      - name: Update manifest.json version
+        run: |
+          NEW_VERSION="${{ steps.new_version.outputs.version }}"
+          jq --arg version "$NEW_VERSION" '.version = $version' \
+            "$MANIFEST_PATH" > /tmp/manifest.json
+          mv /tmp/manifest.json "$MANIFEST_PATH"
+          cat "$MANIFEST_PATH"
+
+      - name: Update pyproject.toml version
+        run: |
+          NEW_VERSION="${{ steps.new_version.outputs.version }}"
+          sed -i "s/^version = \".*\"/version = \"$NEW_VERSION\"/" \
+            "$PYPROJECT_PATH"
+          grep "^version = " "$PYPROJECT_PATH"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Update uv.lock
+        run: |
+          # uv sync --locked fails if the lockfile does not match the version
+          # in pyproject.toml, so it is regenerated after the version bump.
+          uv lock
+          grep -A1 'name = "ha-afiliate-aliexpress"' uv.lock
+
+      - name: Commit changes
+        run: |
+          NEW_VERSION="${{ steps.new_version.outputs.version }}"
+          git add "$MANIFEST_PATH" "$PYPROJECT_PATH" uv.lock
+          git commit -m "chore: bump version to v$NEW_VERSION"
+          git push origin "${RELEASE_BRANCH_PREFIX}${NEW_VERSION}"
+
+      - name: Ensure release label exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create "$RELEASE_LABEL" --force \
+            --description "Pull requests that generate a release" \
+            --color "0E8A16"
+
+      - name: Create Pull Request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NEW_VERSION="${{ steps.new_version.outputs.version }}"
+          LAST_TAG="${{ steps.last_version.outputs.tag }}"
+          CURRENT_VERSION="${LAST_TAG:-none}"
+
+          # The body is composed with printf/cat so the changelog and commit
+          # messages are inserted as literal text (bash does not interpret
+          # `backticks`, `$` or other characters).
+          {
+            printf '## 🚀 Release v%s\n\n' "$NEW_VERSION"
+            printf "**Version scheme**: \`YY.MM.PATCH\` (year.month.patch)\n"
+            printf "**Last published version**: \`%s\`\n" "$CURRENT_VERSION"
+            printf "**New version**: \`%s\`\n\n" "$NEW_VERSION"
+            printf 'The version is calculated automatically from the current '
+            printf 'year and month in UTC. If a version for this same month '
+            printf 'already exists, the patch number is incremented.\n\n'
+            printf '### 📋 Included changes\n\n'
+            if [ -s /tmp/changelog.txt ]; then
+              cat /tmp/changelog.txt
+            else
+              printf '_No recorded changes._\n'
+            fi
+            printf '\n\n---\n\n'
+            printf '### ✅ Checklist\n\n'
+            printf -- '- [ ] Changes have been reviewed\n'
+            printf -- '- [ ] Documentation is up to date (if needed)\n'
+            printf -- '- [ ] Tests pass\n\n'
+            printf '### 📝 Notes\n\n'
+            printf 'This PR was created automatically by the release workflow.\n'
+            printf 'Merging this PR will automatically create the tag and the '
+            printf 'GitHub release.\n'
+          } > /tmp/pr_body.md
+
+          gh pr create \
+            --title "v$NEW_VERSION" \
+            --body-file /tmp/pr_body.md \
+            --base "$MAIN_BRANCH" \
+            --head "${RELEASE_BRANCH_PREFIX}${NEW_VERSION}" \
+            --label "$RELEASE_LABEL"
+
+          echo "✅ PR created successfully for ${PROJECT_NAME} v$NEW_VERSION"
