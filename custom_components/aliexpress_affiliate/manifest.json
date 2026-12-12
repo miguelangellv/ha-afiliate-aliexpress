@@ -1,13 +1,17 @@
 {
   "domain": "aliexpress_affiliate",
   "name": "AliExpress Affiliate",
-  "categories": ["finance"],
-  "codeowners": ["@miguelangellv"],
+  "categories": [
+    "finance"
+  ],
+  "codeowners": [
+    "@miguelangellv"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/miguelangellv/ha-afiliate-aliexpress",
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/miguelangellv/ha-afiliate-aliexpress/issues",
   "requirements": [],
-  "version": "0.3.0"
+  "version": "26.12.0"
 }
