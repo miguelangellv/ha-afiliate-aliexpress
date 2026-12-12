@@ -1,6 +1,7 @@
 {
   "domain": "aliexpress_affiliate",
   "name": "AliExpress Affiliate",
+  "categories": ["finance"],
   "codeowners": ["@miguelangellv"],
   "config_flow": true,
   "documentation": "https://github.com/miguelangellv/ha-afiliate-aliexpress",
