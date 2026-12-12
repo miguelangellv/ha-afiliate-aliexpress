@@ -1,0 +1,62 @@
+[project]
+name = "ha-afiliate-aliexpress"
+version = "0.3.0"
+description = "Home Assistant integration that reads AliExpress affiliate orders from AliExpress Portals"
+readme = "README.md"
+authors = [
+    { name = "Miguel Ángel López Vicente", email = "miguel.angel.lopez.vicente@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "homeassistant>=2025.4.4",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+# Home Assistant loads `custom_components/` directly; there is no Python
+# package to build or install for this project.
+package = false
+
+[dependency-groups]
+dev = [
+    "pre-commit>=3.6",
+    "pylint>=3.3",
+    "pytest>=8.3",
+    "pytest-homeassistant-custom-component>=0.13.200",
+    "ruff>=0.14,<1",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
+filterwarnings = [
+    "ignore::pytest.PytestUnraisableExceptionWarning",
+]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.pylint.main]
+py-version = "3.13"
+jobs = 0
+
+[tool.pylint."messages control"]
+max-line-length = 88
+disable = [
+    "abstract-method",
+    "broad-exception-caught",
+    "import-outside-toplevel",
+]
+
+[tool.pylint.design]
+max-locals = 20
+max-branches = 16

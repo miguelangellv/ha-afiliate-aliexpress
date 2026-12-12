@@ -1,0 +1,209 @@
+name: Validate Release PR
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    branches:
+      - main
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  validate:
+    name: Validate Release PR
+    # Only run if the PR has the "release" label. The literal must
+    # match RELEASE_LABEL in .github/project.env.
+    if: contains(github.event.pull_request.labels.*.name, 'release')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Load project variables
+        uses: cardinalby/export-env-action@v2
+        with:
+          envFile: .github/project.env
+
+      - name: Validate PR title format
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          # Check that the title is 'v' followed by YY.MM.PATCH.
+          if [[ ! "$PR_TITLE" =~ $VERSION_PATTERN ]]; then
+            echo "❌ The PR title must be a version number (e.g.: v26.12.0)"
+            echo "Current title: $PR_TITLE"
+            exit 1
+          fi
+
+          echo "✅ Valid PR title: $PR_TITLE"
+
+      - name: Get versions from files
+        id: versions
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          MANIFEST_VERSION=$(jq -r '.version' "$MANIFEST_PATH")
+          PYPROJECT_VERSION=$(grep '^version = ' "$PYPROJECT_PATH" \
+            | cut -d'"' -f2)
+          PR_VERSION="${PR_TITLE#v}"
+
+          {
+            echo "manifest=$MANIFEST_VERSION"
+            echo "pyproject=$PYPROJECT_VERSION"
+            echo "pr=$PR_VERSION"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Manifest version: $MANIFEST_VERSION"
+          echo "Pyproject version: $PYPROJECT_VERSION"
+          echo "PR version: $PR_VERSION"
+
+      - name: Validate version consistency
+        run: |
+          MANIFEST_VERSION="${{ steps.versions.outputs.manifest }}"
+          PYPROJECT_VERSION="${{ steps.versions.outputs.pyproject }}"
+          PR_VERSION="${{ steps.versions.outputs.pr }}"
+
+          ERRORS=0
+
+          # manifest.json and pyproject.toml must have the same version.
+          if [ "$MANIFEST_VERSION" != "$PYPROJECT_VERSION" ]; then
+            echo "❌ Versions in manifest.json ($MANIFEST_VERSION) and pyproject.toml ($PYPROJECT_VERSION) do not match"
+            ERRORS=$((ERRORS + 1))
+          else
+            echo "✅ Versions in manifest.json and pyproject.toml match: $MANIFEST_VERSION"
+          fi
+
+          # The version in the files must match the PR title.
+          if [ "$MANIFEST_VERSION" != "$PR_VERSION" ]; then
+            echo "❌ Version in files ($MANIFEST_VERSION) does not match the PR title ($PR_VERSION)"
+            ERRORS=$((ERRORS + 1))
+          else
+            echo "✅ Version in files matches the PR title: $PR_VERSION"
+          fi
+
+          # The scheme must be YY.MM.PATCH and it cannot be a future month.
+          if [[ ! "$PR_VERSION" =~ ^[0-9]{2}\.[0-9]{2}\.[0-9]+$ ]]; then
+            echo "❌ Version $PR_VERSION does not follow the YY.MM.PATCH scheme"
+            ERRORS=$((ERRORS + 1))
+          fi
+
+          CURRENT_MONTH=$(date -u +%y.%m)
+          PR_YEAR_MONTH="${PR_VERSION%.*}"
+          if [[ "$PR_YEAR_MONTH" > "$CURRENT_MONTH" ]]; then
+            echo "❌ Version $PR_VERSION is from a future month (current month: $CURRENT_MONTH)"
+            ERRORS=$((ERRORS + 1))
+          else
+            echo "✅ Version is not from a future month: $PR_YEAR_MONTH <= $CURRENT_MONTH"
+          fi
+
+          if [ "$ERRORS" -gt 0 ]; then
+            echo ""
+            echo "❌ Found $ERRORS error(s) during version validation"
+            exit 1
+          fi
+
+          echo ""
+          echo "✅ All version validations passed"
+
+      - name: Check for version increment
+        run: |
+          PR_VERSION="${{ steps.versions.outputs.pr }}"
+
+          # Last published tag (if there is none, start from 0.0.0).
+          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
+          LAST_VERSION="${LAST_TAG#v}"
+
+          echo "Last version: $LAST_VERSION"
+          echo "New version: $PR_VERSION"
+
+          version_gt() {
+            test "$(printf '%s\n' "$@" | sort -V | head -n 1)" != "$1"
+          }
+
+          if version_gt "$PR_VERSION" "$LAST_VERSION"; then
+            echo "✅ New version ($PR_VERSION) is greater than the last one ($LAST_VERSION)"
+          else
+            echo "❌ New version ($PR_VERSION) must be greater than the last one ($LAST_VERSION)"
+            exit 1
+          fi
+
+      - name: Validate changed files
+        run: |
+          git fetch origin "$MAIN_BRANCH"
+          CHANGED_FILES=$(git diff --name-only "origin/${MAIN_BRANCH}...HEAD")
+
+          echo "Changed files:"
+          echo "$CHANGED_FILES"
+
+          if ! grep -qF "$MANIFEST_PATH" <<< "$CHANGED_FILES"; then
+            echo "❌ ${MANIFEST_PATH} must be modified in a release PR"
+            exit 1
+          fi
+
+          if ! grep -qF "$PYPROJECT_PATH" <<< "$CHANGED_FILES"; then
+            echo "❌ ${PYPROJECT_PATH} must be modified in a release PR"
+            exit 1
+          fi
+
+          echo "✅ Required files were modified"
+
+      - name: Comment validation results
+        if: success()
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const version = '${{ steps.versions.outputs.pr }}';
+            const project = process.env.PROJECT_NAME;
+            const comment = `## ✅ ${project} Release Validation Passed
+
+            The release PR for version **v${version}** has passed all validations:
+
+            - ✅ Correct title format
+            - ✅ Consistent versions in all files
+            - ✅ YY.MM.PATCH scheme version, not in the future and properly incremented
+            - ✅ Required files modified
+
+            **Version**: v${version}
+            **Manifest**: ${version}
+            **Pyproject**: ${version}
+
+            The PR is ready to be reviewed and merged.`;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+
+      - name: Comment validation errors
+        if: failure()
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const project = process.env.PROJECT_NAME;
+            const comment = `## ❌ ${project} Release Validation Failed
+
+            The release PR did not pass all validations. Please review the errors in the workflow logs.
+
+            ### Steps to fix:
+
+            1. Make sure the PR title is a valid version number (e.g.: v26.12.0)
+            2. Make sure the versions in \`manifest.json\` and \`pyproject.toml\` match
+            3. Make sure the version in the files matches the PR title
+            4. Confirm the new version is greater than the last published one
+            5. Confirm the version matches the current year and month
+
+            Review the workflow logs for more details.`;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
